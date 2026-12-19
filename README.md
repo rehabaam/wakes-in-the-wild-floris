@@ -8,6 +8,8 @@ A tuned [FLORIS](https://github.com/NatLabRockies/floris) wake model for the Kag
 | v1: tuned FLORIS | 0.818 | 0.872 | 0.72110 |
 | **v2: + wake travel time** | 0.748 | 0.770 | **0.69903** |
 | v3: v2 + residual correction (T03, T11) | ~0.72 (CV) | — | 0.71494 |
+| **v4: v2 + LiDAR L−R calibration** | L−R 19 → ~15.7 (CV) | — | **0.69868** |
+| v5: v4 + power scale T03 ×1.09, T11 ×1.06 | — | — | 0.70080 |
 
 ## Model
 
@@ -39,6 +41,20 @@ held-out month for T03→T07 and T11→T14 but hurt T07→T04, so T07 stays pure
 April, so it was applied at 0.6 strength as a hedge — and still **hurt on the public leaderboard** (0.715 vs 0.699):
 the winter bias does not carry over to the summer/autumn test periods. `predict.py` now defaults to strength 0.
 
+### v4: LiDAR L−R calibration
+
+A small gradient-boosted map from FLORIS's own L−R (%), the LiDAR-advected direction and T03's yaw misalignment to the
+measured minute L−R. FLORIS still sets the mean LOS and how L−R responds to steering (T03 steers in training, with a
+yaw spread like the test periods'). Leave-one-month-out: L−R RMSE 19.2/20.0/18.7/18.5 → 15.3/16.0/16.1/15.3, worth
+~0.04 on the score — but the public LB moved only 0.0004, so the public periods likely hold few scored LiDAR blocks.
+
+### Summer check with the open dataset (`ext_scada.py`, `season.py`)
+
+10-minute SCADA from 2025 (`2025.zip` on Zenodo; AeroUp was complete on all turbines by May 2023) with direction
+from the upstream yaw position, re-northed on the wake dip. T11→T14's under-prediction persists all year (≈ −0.13 in
+summer too); T07's yaw northing is too unstable for the T07 pairs. Yet scaling T03/T11 power up (v5) or the residual
+(v3) both scored worse on the public LB, so the public periods show less under-prediction than training.
+
 ## Tuned parameters (`tuned_params.json`)
 
 Nelder–Mead on the overall training score: direction offsets per upstream turbine, `wd_std`, `ct_scale`, Gauss
@@ -62,7 +78,9 @@ python3.12 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python evaluate.py --toggle   # score defaults vs copy-upstream on training data
 .venv/bin/python tune.py --holdout      # fit Jan–Mar, report Apr
 .venv/bin/python tune.py                # fit all months -> tuned_params.json
-.venv/bin/python predict.py tuned_params.json      # -> submission.csv (optional 2nd arg: residual strength, default 0)
+.venv/bin/python predict.py tuned_params.json      # -> submission.csv = v4 (args: [residual_strength] [--no-lr] [--scale])
+# optional summer check: download 2025.zip from Zenodo record 25017004 into ext/, then
+.venv/bin/python ext_scada.py ext/2025.zip ext/scada_2025.parquet && .venv/bin/python season.py
 ```
 
 ## Notes

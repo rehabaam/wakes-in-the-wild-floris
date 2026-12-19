@@ -1,4 +1,4 @@
-"""Write submission.csv from the tuned FLORIS baseline. Usage: python predict.py [params.json]"""
+"""Write submission.csv. Usage: python predict.py [params.json] [residual_strength] [--no-lr] [--scale]"""
 
 from __future__ import annotations
 
@@ -49,12 +49,26 @@ def fit_residuals(params: wf.Params, pc, xy, shrink: float) -> dict:
     return models
 
 
+POWER_SCALE = {"T03->T07": 1.09, "T11->T14": 1.06}  # half the fitted factor; see README
+
+
+def fit_lr_calibration(params: wf.Params, pc, xy):
+    pair = "T03->T07"
+    d = wf.scored_subset(pair)
+    x = wf.model_inputs(wf.load_train(pair), pair, params).loc[d.index]
+    p = wf.PairModel(pair, params, pc, xy).predict(x, lidar=True)
+    return rs.fit_lr(x, p, d)
+
+
 def main() -> None:
     params = load_params(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tuned_params.json")
     shrink = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0  # residual hurt on the public LB (season shift)
+    use_lr = "--no-lr" not in sys.argv
+    use_scale = "--scale" in sys.argv
     test = pd.read_parquet(wf.DATA / "test.parquet")
     pc, xy = wf.empirical_power_curve(), wf.layout()
     residuals = fit_residuals(params, pc, xy, shrink)
+    lr_model = fit_lr_calibration(params, pc, xy) if use_lr else None
 
     preds = []
     for pair, d in test.groupby("pair", sort=False):
@@ -65,6 +79,10 @@ def main() -> None:
         if pair in residuals:
             up = d["adv_upstream_power_kW"] if "adv_upstream_power_kW" in d else d.upstream_power_kW
             p["downstream_power_kW"] = rs.apply(residuals[pair], d, p.downstream_power_kW, up, pair, shrink)
+        if pair == "T03->T07" and lr_model is not None:
+            p = rs.apply_lr(lr_model, d, p)
+        if use_scale and pair in POWER_SCALE:
+            p["downstream_power_kW"] = (p["downstream_power_kW"] * POWER_SCALE[pair]).clip(0, wf.RATED_KW)
         if pair != "T03->T07":
             p[wf.LOS_COLS] = 0.0
         p["pair"] = pair

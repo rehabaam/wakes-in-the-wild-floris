@@ -6,3 +6,4 @@ data/
 logs/
 submission*.csv
 submission.csv
+ext/
