@@ -1,0 +1,6 @@
+version,kaggle_ref,submitted_utc,file,public_score,train_score,april_holdout,selected_final,description
+v1,60100388,2026-12-19T07:33:58Z,submission.csv,0.72110,0.818,0.872,false,"Tuned FLORIS GCH, 2 turbines per pair, ratio to measured upstream power, LiDAR via FLORIS probes"
+v2,60113012,2026-12-19T12:31:53Z,submission_v2_travel.csv,0.69903,0.748,0.770,false,"v1 + wake travel time (delay = spacing / wind speed, 0.75 min smoothing), re-tuned"
+v3,60113015,2026-12-19T12:31:54Z,submission_v3_resid.csv,0.71494,,,false,"v2 + gradient-boosted residual power correction (no yaw) on T03->T07 and T11->T14 at 0.6 strength"
+v4,60113704,2026-12-19T12:48:16Z,submission_v4_lr.csv,0.69868,,,true,"v2 + LiDAR L-R calibration (FLORIS L-R, direction, T03 yaw); power as v2"
+v5,60113705,2026-12-19T12:48:18Z,submission_v5_lr_scale.csv,0.70080,,,false,"v4 + constant power scale T03->T07 x1.09, T11->T14 x1.06"

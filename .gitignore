@@ -7,3 +7,4 @@ logs/
 submission*.csv
 submission.csv
 ext/
+!results/submissions.csv
