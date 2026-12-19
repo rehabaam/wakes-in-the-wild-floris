@@ -6,6 +6,7 @@ authors:
   - alias: rehabaam
 date-released: 2026-12-19
 version: "4.0.0"
+license: MIT
 repository-code: "https://github.com/rehabaam/wakes-in-the-wild-floris"
 url: "https://www.kaggle.com/competitions/wakes-in-the-wild"
 abstract: >-

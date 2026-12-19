@@ -4,6 +4,8 @@ version = "4.0.0"
 description = "Tuned FLORIS wake model for the Kaggle 'Wakes in the Wild: Hill of Towie' challenge"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
+license = "MIT"
+license-files = ["LICENSE"]
 keywords = ["wind energy", "wake steering", "FLORIS", "LiDAR", "Kaggle"]
 classifiers = [
     "Programming Language :: Python :: 3.12",

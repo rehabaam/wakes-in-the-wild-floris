@@ -207,8 +207,8 @@ data asks for at 4.7–5.1 rotor diameters.
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Please cite it: **Hill of Towie wind farm open dataset**,
   https://zenodo.org/records/25017004. No data is included in this repository.
 - Per the competition rules, no Hill of Towie data from after 2026-04-30 is used other than the competition's own files.
-- Code: no licence file yet; if this repository is made public during the competition, Kaggle's rules require the code
-  to be shared on Kaggle too and licensed under an OSI-approved licence that allows commercial use.
+- Code: [MIT licence](LICENSE). The data is not covered by it (CC BY 4.0, see above). If this repository is made public
+  during the competition, Kaggle's rules also require the code to be shared on Kaggle (notebook or forum).
 - How to cite this repository: see [`CITATION.cff`](CITATION.cff).
 - Built with AI assistance (Claude Code); the hosts ask entrants to say what kind of model they used — this one is an
   engineering wake model (FLORIS) with small data-driven calibrations.
