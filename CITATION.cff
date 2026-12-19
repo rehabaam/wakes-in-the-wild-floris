@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite it and the Hill of Towie open dataset it was built on."
+title: "Wakes in the Wild: tuned FLORIS wake model for the Hill of Towie challenge"
+type: software
+authors:
+  - alias: rehabaam
+date-released: 2026-12-19
+version: "4.0.0"
+repository-code: "https://github.com/rehabaam/wakes-in-the-wild-floris"
+url: "https://www.kaggle.com/competitions/wakes-in-the-wild"
+abstract: >-
+  Two-turbine FLORIS 4.7 (Gauss-curl hybrid) models for four turbine pairs at the Hill of Towie wind farm, tuned on
+  the challenge's training data, with wake travel time between turbines and a calibrated ZXTM nacelle LiDAR
+  left-right asymmetry. Public leaderboard 0.69868.
+keywords:
+  - wind energy
+  - wake steering
+  - wake model
+  - FLORIS
+  - LiDAR
+  - Kaggle
+references:
+  - type: dataset
+    title: "Hill of Towie wind farm open dataset"
+    authors:
+      - name: "RES"
+    url: "https://zenodo.org/records/25017004"
+    license: CC-BY-4.0
+  - type: software
+    title: "FLORIS"
+    authors:
+      - name: "National Laboratory of the Rockies"
+    url: "https://github.com/NatLabRockies/floris"
+    version: "4.7"
+  - type: software
+    title: "hot-open"
+    authors:
+      - name: "RES"
+    url: "https://pypi.org/project/hot-open/"
+    version: "0.5.5"

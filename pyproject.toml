@@ -1,0 +1,33 @@
+[project]
+name = "wakes-in-the-wild-floris"
+version = "4.0.0"
+description = "Tuned FLORIS wake model for the Kaggle 'Wakes in the Wild: Hill of Towie' challenge"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"
+keywords = ["wind energy", "wake steering", "FLORIS", "LiDAR", "Kaggle"]
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Atmospheric Science",
+    "Private :: Do Not Upload",
+]
+dependencies = [
+    "floris==4.7",
+    "hot-open==0.5.5",
+    "pandas==3.1.2",
+    "pyarrow==26.0.1",
+    "numpy==2.5.5",
+    "scipy==1.18.1",
+    "scikit-learn==1.10.0",
+]
+
+[project.urls]
+Competition = "https://www.kaggle.com/competitions/wakes-in-the-wild"
+Dataset = "https://zenodo.org/records/25017004"
+Repository = "https://github.com/rehabaam/wakes-in-the-wild-floris"
+
+[tool.setuptools]
+py-modules = ["wakes_floris", "residual"]
+
+[tool.ruff]
+line-length = 120
