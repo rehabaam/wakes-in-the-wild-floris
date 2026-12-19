@@ -18,15 +18,19 @@ from evaluate import evaluate, show
 
 warnings.filterwarnings("ignore")
 NAMES = ["off_T03", "off_T11", "off_T07", "wd_std", "ct_scale", "vel_ka", "vel_kb", "defl_scale"]
-X0 = np.array([0.0, 0.0, 0.0, 4.0, 1.9, 0.38, 0.004, 1.0])
-SCALE = np.array([3.0, 3.0, 3.0, 2.0, 0.3, 0.1, 0.004, 0.3])
+X0 = np.array([1.87, 1.25, 0.0, 1.77, 2.09, 0.177, 0.0061, 1.30])  # previous optimum (no travel time)
+SCALE = np.array([1.5, 1.5, 1.5, 1.0, 0.2, 0.05, 0.003, 0.2])
 LO = np.array([-15, -15, -15, 0.5, 1.0, 0.05, 0.0, 0.2])
 HI = np.array([15, 15, 15, 12.0, 2.6, 1.0, 0.03, 3.0])
+
+
+ADV = {"adv_factor": 1.0, "adv_sigma": 0.75}  # wake travel time, from a grid search
 
 
 def to_params(z: np.ndarray, **lidar) -> wf.Params:
     x = np.clip(X0 + z * SCALE, LO, HI)
     return wf.Params(
+        **ADV,
         **lidar,
         wd_offset={"T03->T07": x[0], "T11->T14": x[1], "T07->T04": x[2], "T07->T08": x[2]},
         wd_std=x[3],
@@ -68,7 +72,9 @@ def lr_rmse(params: wf.Params, months=None) -> float:
     d = wf.scored_subset("T03->T07")
     if months is not None:
         d = d[d.index.month.isin(months)]
-    p = wf.PairModel("T03->T07", params, pc, xy).predict(wf.fill_within_period(d), lidar=True)
+    from evaluate import _inputs_cache
+
+    p = wf.PairModel("T03->T07", params, pc, xy).predict(_inputs_cache("T03->T07", params).loc[d.index], lidar=True)
     return score_training(p.reindex(columns=["downstream_power_kW", *wf.LOS_COLS]), truth=d)["lr_rmse_pct_points"]
 
 
@@ -104,5 +110,5 @@ if __name__ == "__main__":
         lid = fit_lidar(z)
         p = to_params(z, **lid)
         x = np.clip(X0 + z * SCALE, LO, HI)
-        json.dump(dict(zip(NAMES, x.tolist())) | lid, open("tuned_params.json", "w"), indent=1)
+        json.dump(dict(zip(NAMES, x.tolist())) | lid | ADV, open("tuned_params.json", "w"), indent=1)
         show("tuned (all)", evaluate(p, by_toggle=True)[0])

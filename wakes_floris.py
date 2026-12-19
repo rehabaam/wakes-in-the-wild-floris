@@ -53,6 +53,9 @@ class Params:
     n_quad: int = 5
     lidar_wd_std: float = 4.0  # deg, direction uncertainty used for the LiDAR probes only
     lr_gain: float = 1.0  # scales predicted (L - R) about (L + R) / 2; 1 = pure FLORIS
+    adv_factor: float | None = None  # wake advection speed / wind speed; None = no travel-time delay
+    adv_sigma: float = 0.7  # minutes, smoothing around the travel-time delay
+    adv_inputs: bool = True  # also advect the FLORIS inputs (else only the power multiplier)
 
 
 # ----------------------------------------------------------------------------- turbine
@@ -122,19 +125,23 @@ class PairModel:
         self.fm = FlorisModel(cfg)
         self.down_xy = (float(x[1]), float(y[1]))
 
-    def _inputs(self, df: pd.DataFrame) -> pd.DataFrame:
+    def _inputs(self, df: pd.DataFrame, pre: str = "adv_") -> pd.DataFrame:
         p = self.params
-        ws = df.upstream_nacelle_wind_speed_ms.clip(3.0, 24.0).fillna(8.0)
-        wd = df.upstream_consensus_wind_direction_deg.fillna(PAIRS_BY_NAME[self.pair].bearing_deg)
-        ti = df.upstream_nacelle_ti.clip(p.ti_min, p.ti_max).fillna(0.08)
-        yaw = df.upstream_yaw_misalignment_deg.fillna(0.0).clip(-30, 30)
+        pre = pre if (p.adv_inputs and f"{pre}upstream_power_kW" in df) else ""
+        ws = df[pre + "upstream_nacelle_wind_speed_ms"].clip(3.0, 24.0).fillna(8.0)
+        wd = df[pre + "upstream_consensus_wind_direction_deg"].fillna(PAIRS_BY_NAME[self.pair].bearing_deg)
+        ti = df[pre + "upstream_nacelle_ti"].clip(p.ti_min, p.ti_max).fillna(0.08)
+        yaw = df[pre + "upstream_yaw_misalignment_deg"].fillna(0.0).clip(-30, 30)
         return pd.DataFrame({"ws": ws, "wd": wd, "ti": ti, "yaw": yaw}, index=df.index)
 
     def predict(self, df: pd.DataFrame, lidar: bool = False, chunk: int = 20000) -> pd.DataFrame:
         inp = self._inputs(df)
+        if lidar:
+            lid = self._inputs(df, pre="lid_").add_prefix("l_")
+            inp = inp.join(lid)
         outs = [self._predict_chunk(inp.iloc[i : i + chunk], lidar) for i in range(0, len(inp), chunk)]
         out = pd.concat(outs)
-        up = df.upstream_power_kW
+        up = df["adv_upstream_power_kW"] if "adv_upstream_power_kW" in df else df.upstream_power_kW
         ratio = out.pop("ratio")
         model_down = out.pop("p_down")
         out["downstream_power_kW"] = np.where(up.gt(50), up * ratio, model_down).clip(0, RATED_KW)
@@ -163,10 +170,18 @@ class PairModel:
             # separate run: the LiDAR samples a fixed point for ~10 s a minute, so it sees less
             # direction smearing than the rotor-averaged power does
             dwd_l = nodes * np.sqrt(2) * p.lidar_wd_std
-            wd_l = (np.repeat(wd_c, k) + np.tile(dwd_l, n)) % 360
-            self.fm.set(wind_directions=wd_l, wind_speeds=ws, turbulence_intensities=ti, yaw_angles=yaw)
+            wdl_c = inp.l_wd.to_numpy() + p.wd_offset.get(self.pair, 0.0)
+            wd_l = (np.repeat(wdl_c, k) + np.tile(dwd_l, n)) % 360
+            yaw_l = np.zeros((n * k, 2))
+            yaw_l[:, 0] = -np.repeat(inp.l_yaw.to_numpy(), k)
+            self.fm.set(
+                wind_directions=wd_l,
+                wind_speeds=np.repeat(inp.l_ws.to_numpy(), k),
+                turbulence_intensities=np.repeat(inp.l_ti.to_numpy(), k),
+                yaw_angles=yaw_l,
+            )
             self.fm.run()
-            los = self._los(inp, wd_l, n, k, w)
+            los = self._los(inp.assign(wd=inp.l_wd), wd_l, n, k, w)
             mean, half = los.mean(1), (los[:, 0] - los[:, 1]) / 2
             half = np.clip(p.lr_gain * half, -0.95 * mean, 0.95 * mean)
             out[LOS_COLS] = np.column_stack([mean + half, mean - half])
@@ -226,3 +241,77 @@ def fill_within_period(df: pd.DataFrame, by: str | None = None) -> pd.DataFrame:
 def scored_subset(pair: str) -> pd.DataFrame:
     d = load_train(pair)
     return d[scored_minutes(d)["power"]]
+
+
+def model_inputs(df: pd.DataFrame, pair: str, params: Params, by: str | None = None) -> pd.DataFrame:
+    """Gap-filled (and, if params.adv_factor is set, travel-time advected) inputs for a contiguous table."""
+    out = fill_within_period(df, by=by)
+    if params.adv_factor is not None:
+        out = advect(out, pair, params.adv_factor, params.adv_sigma, by=by)
+        if pair == "T03->T07":  # the 126 m LiDAR probes sit ~126 m short of T07
+            d = pair_spacing(pair) - zxtm.LOS_RANGE_M
+            out = advect(out, pair, params.adv_factor, params.adv_sigma, by=by, dist=d, prefix="lid_")
+    return out
+
+
+# ----------------------------------------------------------------------------- wake travel time
+ADVECT_COLS = [
+    "upstream_power_kW",
+    "upstream_nacelle_wind_speed_ms",
+    "upstream_nacelle_ti",
+    "upstream_yaw_misalignment_deg",
+]
+MAX_LAG = 8
+
+
+def advect(
+    df: pd.DataFrame,
+    pair: str,
+    factor: float,
+    sigma: float,
+    by: str | None = None,
+    dist: float | None = None,
+    prefix: str = "adv_",
+) -> pd.DataFrame:
+    """Return ``df`` with ``adv_<col>`` columns: the upstream values that reach the downstream turbine now.
+
+    The delay is spacing / (factor x wind speed) minutes, per row; values are a Gaussian-weighted mean (std
+    ``sigma`` minutes) over integer lags 0..MAX_LAG around it. The wind direction is advected on the unit circle.
+    Lags never cross ``by`` groups (the test periods); a missing lag falls back to the nearest available value.
+    """
+    if dist is None:
+        dist = pair_spacing(pair)
+    out = df.copy()
+    wd = np.deg2rad(out["upstream_consensus_wind_direction_deg"])
+    out["_s"], out["_c"] = np.sin(wd), np.cos(wd)
+    cols = [*ADVECT_COLS, "_s", "_c"]
+    groups = [out] if by is None else [g for _, g in out.groupby(by, sort=False)]
+    res = []
+    for g in groups:
+        ws = g["upstream_nacelle_wind_speed_ms"].clip(2.0, 25.0).to_numpy()
+        tau = dist / (factor * ws * 60.0)  # minutes
+        lags = np.arange(MAX_LAG + 1)
+        w = np.exp(-0.5 * ((lags[None, :] - tau[:, None]) / max(sigma, 1e-3)) ** 2)
+        acc = {c: np.zeros(len(g)) for c in cols}
+        wsum = {c: np.zeros(len(g)) for c in cols}
+        for k in lags:
+            sh = g[cols].shift(k)
+            for c in cols:
+                v = sh[c].to_numpy()
+                ok = np.isfinite(v)
+                acc[c][ok] += w[ok, k] * v[ok]
+                wsum[c][ok] += w[ok, k]
+        a = pd.DataFrame({c: acc[c] / np.where(wsum[c] > 0, wsum[c], np.nan) for c in cols}, index=g.index)
+        a = a.fillna(g[cols])
+        res.append(a)
+    a = pd.concat(res).reindex(out.index)
+    for c in ADVECT_COLS:
+        out[f"{prefix}{c}"] = a[c]
+    out[f"{prefix}upstream_consensus_wind_direction_deg"] = np.rad2deg(np.arctan2(a["_s"], a["_c"])) % 360
+    return out.drop(columns=["_s", "_c"])
+
+
+def pair_spacing(pair: str) -> float:
+    tp = PAIRS_BY_NAME[pair]
+    xy = layout()
+    return float(np.hypot(*(xy.loc[tp.upstream] - xy.loc[tp.downstream]).to_numpy()))

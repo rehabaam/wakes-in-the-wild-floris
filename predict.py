@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from hot_open.wake_model_challenge.scoring import validate_submission
 
+import residual as rs
 import wakes_floris as wf
 
 ROOT = Path(__file__).parent
@@ -26,20 +27,44 @@ def load_params(path: Path) -> wf.Params:
         defl_scale=x["defl_scale"],
         lidar_wd_std=x.get("lidar_wd_std", x["wd_std"]),
         lr_gain=x.get("lr_gain", 1.0),
+        adv_factor=x.get("adv_factor"),
+        adv_sigma=x.get("adv_sigma", 0.7),
+        adv_inputs=x.get("adv_inputs", True),
     )
+
+
+RESIDUAL_PAIRS = ("T03->T07", "T11->T14")  # where leave-one-month-out showed a gain; T07 stays pure FLORIS
+
+
+def fit_residuals(params: wf.Params, pc, xy, shrink: float) -> dict:
+    """Fit the residual correction for each RESIDUAL_PAIRS pair on all its scored training minutes."""
+    if shrink <= 0:
+        return {}
+    models = {}
+    for pair in RESIDUAL_PAIRS:
+        d = wf.scored_subset(pair)
+        x = wf.model_inputs(wf.load_train(pair), pair, params).loc[d.index]
+        p = wf.PairModel(pair, params, pc, xy).predict(x)
+        models[pair] = rs.fit(x, p.downstream_power_kW, d, pair)
+    return models
 
 
 def main() -> None:
     params = load_params(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tuned_params.json")
+    shrink = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0  # residual hurt on the public LB (season shift)
     test = pd.read_parquet(wf.DATA / "test.parquet")
-    # fill gaps within each period (incl. the hour either side), never across periods
-    test = wf.fill_within_period(test, by="period_start")
     pc, xy = wf.empirical_power_curve(), wf.layout()
+    residuals = fit_residuals(params, pc, xy, shrink)
 
     preds = []
     for pair, d in test.groupby("pair", sort=False):
+        # gap-fill and advect within each period (incl. the hour either side), never across periods
+        d = wf.model_inputs(d, pair, params, by="period_start")
         m = wf.PairModel(pair, params, pc, xy)
         p = m.predict(d, lidar=pair == "T03->T07")
+        if pair in residuals:
+            up = d["adv_upstream_power_kW"] if "adv_upstream_power_kW" in d else d.upstream_power_kW
+            p["downstream_power_kW"] = rs.apply(residuals[pair], d, p.downstream_power_kW, up, pair, shrink)
         if pair != "T03->T07":
             p[wf.LOS_COLS] = 0.0
         p["pair"] = pair

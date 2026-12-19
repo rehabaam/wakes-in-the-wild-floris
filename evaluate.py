@@ -22,6 +22,17 @@ def copy_upstream(d: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+_CACHE: dict = {}
+
+
+def _inputs_cache(pair: str, params: wf.Params) -> pd.DataFrame:
+    """Model inputs on the full contiguous training table (lags need the unscored minutes too)."""
+    key = (pair, params.adv_factor, params.adv_sigma)
+    if key not in _CACHE:
+        _CACHE[key] = wf.model_inputs(wf.load_train(pair), pair, params)
+    return _CACHE[key]
+
+
 def evaluate(
     params: wf.Params,
     subsample: int | None = None,
@@ -37,8 +48,9 @@ def evaluate(
             d = d[d.index.month.isin(months)]
         if subsample and len(d) > subsample:
             d = d.sample(subsample, random_state=seed).sort_index()
+        x = _inputs_cache(pair, params).loc[d.index]
         m = wf.PairModel(pair, params, pc, xy)
-        p = m.predict(wf.fill_within_period(d), lidar=pair == "T03->T07")
+        p = m.predict(x, lidar=pair == "T03->T07")
         p = p.reindex(columns=["downstream_power_kW", *wf.LOS_COLS])
         preds[pair] = p
         terms |= score_training(p, truth=d)
