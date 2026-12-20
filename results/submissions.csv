@@ -4,3 +4,8 @@ v2,60113012,2026-12-19T12:31:53Z,submission_v2_travel.csv,0.69903,0.748,0.770,fa
 v3,60113015,2026-12-19T12:31:54Z,submission_v3_resid.csv,0.71494,,,false,"v2 + gradient-boosted residual power correction (no yaw) on T03->T07 and T11->T14 at 0.6 strength"
 v4,60113704,2026-12-19T12:48:16Z,submission_v4_lr.csv,0.69868,,,true,"v2 + LiDAR L-R calibration (FLORIS L-R, direction, T03 yaw); power as v2"
 v5,60113705,2026-12-19T12:48:18Z,submission_v5_lr_scale.csv,0.70080,,,false,"v4 + constant power scale T03->T07 x1.09, T11->T14 x1.06"
+v6,60150448,2026-12-20T05:51:25Z,submission_v6_pairs.csv,0.70759,,,false,"v4 + per-pair wake parameters (tune_pair.py) for T03->T07 and T11->T14 power"
+v7,60150450,2026-12-20T05:51:27Z,submission_v7_pairT11.csv,0.71290,,,false,"v4 + per-pair wake parameters for T11->T14 power only"
+v8,60150452,2026-12-20T05:51:29Z,submission_v8_T11scale.csv,0.73423,,,false,"v4 + T11->T14 power x1.12"
+v9,60150522,2026-12-20T05:53:21Z,submission_v9_T03scale.csv,0.68455,,,false,"v4 + T03->T07 power x1.09"
+v10,60150524,2026-12-20T05:53:23Z,submission_v10_T11down.csv,0.68615,,,false,"v4 + T11->T14 power x0.94"

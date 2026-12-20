@@ -1,4 +1,11 @@
-"""Write submission.csv. Usage: python predict.py [params.json] [residual_strength] [--no-lr] [--scale]"""
+"""Write a submission.
+
+Usage: python predict.py [params.json] [residual_strength] [--no-lr] [--scale] [--pair T03 ...] [--scale-pair T11=1.10 ...]
+       [--out FILE]
+
+--pair U       power of U's pair from tuned_pair_U.json (per-pair wake parameters, tune_pair.py); LiDAR stays shared
+--scale-pair   multiply one pair's downstream power by a constant
+"""
 
 from __future__ import annotations
 
@@ -14,6 +21,21 @@ import residual as rs
 import wakes_floris as wf
 
 ROOT = Path(__file__).parent
+
+
+def _opts(flag: str) -> list[str]:
+    return [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a == flag]
+
+
+def pair_params(base: wf.Params, upstream: str) -> tuple[str, wf.Params]:
+    """Shared parameters with one pair's own wake parameters (tune_pair.py) on top."""
+    pair = {"T03": "T03->T07", "T11": "T11->T14", "T07": "T07->T04"}[upstream]
+    x = json.loads((ROOT / f"tuned_pair_{upstream}.json").read_text())
+    p = wf.Params(**base.__dict__)
+    p.wd_offset = dict(base.wd_offset) | {pair: x["off"]}
+    p.ct_scale, p.vel_ka, p.vel_kb, p.defl_scale, p.wd_std = (
+        x["ct_scale"], x["vel_ka"], x["vel_kb"], x["defl_scale"], x["wd_std"])
+    return pair, p
 
 
 def load_params(path: Path) -> wf.Params:
@@ -61,8 +83,13 @@ def fit_lr_calibration(params: wf.Params, pc, xy):
 
 
 def main() -> None:
-    params = load_params(Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "tuned_params.json")
-    shrink = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0  # residual hurt on the public LB (season shift)
+    pos = [a for i, a in enumerate(sys.argv[1:], 1) if not a.startswith("--") and not sys.argv[i - 1].startswith("--")]
+    params = load_params(Path(pos[0]) if pos else ROOT / "tuned_params.json")
+    shrink = float(pos[1]) if len(pos) > 1 else 0.0
+    own = dict(pair_params(params, u) for u in _opts("--pair"))
+    scale_pair = {k: float(v) for k, v in (o.split("=") for o in _opts("--scale-pair"))}
+    scale_pair = {{"T03": "T03->T07", "T11": "T11->T14", "T07": "T07->T04"}.get(k, k): v for k, v in scale_pair.items()}
+    out = ROOT / (_opts("--out") or ["submission.csv"])[0]
     use_lr = "--no-lr" not in sys.argv
     use_scale = "--scale" in sys.argv
     test = pd.read_parquet(wf.DATA / "test.parquet")
@@ -76,6 +103,8 @@ def main() -> None:
         d = wf.model_inputs(d, pair, params, by="period_start")
         m = wf.PairModel(pair, params, pc, xy)
         p = m.predict(d, lidar=pair == "T03->T07")
+        if pair in own:  # power from the pair's own parameters; LiDAR (and its calibration) from the shared ones
+            p["downstream_power_kW"] = wf.PairModel(pair, own[pair], pc, xy).predict(d)["downstream_power_kW"]
         if pair in residuals:
             up = d["adv_upstream_power_kW"] if "adv_upstream_power_kW" in d else d.upstream_power_kW
             p["downstream_power_kW"] = rs.apply(residuals[pair], d, p.downstream_power_kW, up, pair, shrink)
@@ -83,6 +112,8 @@ def main() -> None:
             p = rs.apply_lr(lr_model, d, p)
         if use_scale and pair in POWER_SCALE:
             p["downstream_power_kW"] = (p["downstream_power_kW"] * POWER_SCALE[pair]).clip(0, wf.RATED_KW)
+        if pair in scale_pair:
+            p["downstream_power_kW"] = (p["downstream_power_kW"] * scale_pair[pair]).clip(0, wf.RATED_KW)
         if pair != "T03->T07":
             p[wf.LOS_COLS] = 0.0
         p["pair"] = pair
@@ -102,9 +133,9 @@ def main() -> None:
         sub[c] = pred[c].to_numpy()
     assert np.isfinite(sub[["downstream_power_kW", *wf.LOS_COLS]].to_numpy()).all(), "non-finite prediction"
     validate_submission(sub)
-    sub.to_csv(ROOT / "submission.csv", index=False, lineterminator="\n")
+    sub.to_csv(out, index=False, lineterminator="\n")
     print(sub.groupby("pair")[["downstream_power_kW", *wf.LOS_COLS]].mean().round(2))
-    print("wrote submission.csv", sub.shape)
+    print("wrote", out.name, sub.shape)
 
 
 if __name__ == "__main__":
